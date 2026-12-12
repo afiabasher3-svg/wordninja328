@@ -2,10 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import '../models/word_note.dart';
 import '../services/supabase_service.dart';
-import 'result_screen.dart'
-    show kBgDark, kBgCard, kPurplePrimary, kPurpleAccent, kPurpleLight;
-
-enum _NotebookFilter { all, learned, review }
+import '../theme/app_colors.dart';
 
 class WordNotesScreen extends StatefulWidget {
   final int? initialTopicId;
@@ -24,7 +21,6 @@ class _WordNotesScreenState extends State<WordNotesScreen> {
   List<WordNote> _allWords = [];
   bool _loading = true;
   String? _error;
-  _NotebookFilter _filter = _NotebookFilter.all;
   String _query = '';
 
   @override
@@ -49,14 +45,32 @@ class _WordNotesScreenState extends State<WordNotesScreen> {
       _error = null;
     });
     try {
-      final words = await SupabaseService.fetchWordNotes();
+      final userId = SupabaseService.client.auth.currentUser?.id;
+      if (userId == null) return;
+
+      var query = SupabaseService.client
+          .from('word_notes')
+          .select()
+          .eq('user_id', userId)
+          .eq('saved', true);
+
+      if (widget.initialTopicId != null) {
+        query = query.eq('topic_id', widget.initialTopicId!);
+      }
+      if (widget.initialMode != null) {
+        query = query.eq('mode', widget.initialMode!);
+      }
+
+      final response = await query.order('created_at', ascending: false);
       setState(() {
-        _allWords = words;
+        _allWords = (response as List)
+            .map((row) => WordNote.fromMap(row as Map<String, dynamic>))
+            .toList();
         _loading = false;
       });
     } catch (e) {
       setState(() {
-        _error = 'Could not load your notebook. Pull to refresh.';
+        _error = 'Could not load notebook. Pull to refresh.';
         _loading = false;
       });
     }
@@ -68,72 +82,46 @@ class _WordNotesScreenState extends State<WordNotesScreen> {
     await _tts.speak(word);
   }
 
-  Future<void> _toggleLearned(WordNote note) async {
-    final updated = note.copyWith(learned: !note.learned);
+  Future<void> _removeFromNotebook(WordNote note) async {
     setState(() {
-      _allWords = [
-        for (final w in _allWords)
-          if (w.id == note.id) updated else w,
-      ];
+      _allWords.removeWhere((w) => w.id == note.id);
     });
-    if (note.id != null) {
-      try {
-        await SupabaseService.markWordLearned(note.id!, updated.learned);
-      } catch (_) {
-        if (!mounted) return;
-        setState(() {
-          _allWords = [
-            for (final w in _allWords)
-              if (w.id == note.id) note else w,
-          ];
-        });
+    try {
+      await SupabaseService.client
+          .from('word_notes')
+          .update({'saved': false})
+          .eq('word', note.word)
+          .eq('topic_id', note.topicId)
+          .eq('mode', note.mode);
+    } catch (_) {
+      setState(() => _allWords.insert(0, note));
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not update. Try again.')),
+          const SnackBar(content: Text('Could not remove. Try again.')),
         );
       }
     }
   }
 
   List<WordNote> get _filteredWords {
-    Iterable<WordNote> list = _allWords;
-
-    if (widget.initialTopicId != null) {
-      list = list.where((w) => w.topicId == widget.initialTopicId);
-    }
-    if (widget.initialMode != null) {
-      list = list.where((w) => w.mode == widget.initialMode);
-    }
-
-    switch (_filter) {
-      case _NotebookFilter.learned:
-        list = list.where((w) => w.learned);
-        break;
-      case _NotebookFilter.review:
-        list = list.where((w) => !w.learned);
-        break;
-      case _NotebookFilter.all:
-        break;
-    }
-
-    if (_query.isNotEmpty) {
-      list = list.where((w) =>
-          w.word.toLowerCase().contains(_query) ||
-          w.meaning.toLowerCase().contains(_query));
-    }
-
-    return list.toList();
+    if (_query.isEmpty) return _allWords;
+    return _allWords
+        .where((w) =>
+            w.word.toLowerCase().contains(_query) ||
+            w.meaning.toLowerCase().contains(_query))
+        .toList();
   }
 
   Color _statusColor(String status) {
     switch (status) {
       case 'popped':
-        return const Color(0xFF34D399);
+        return AppColors.success;
       case 'missed':
-        return const Color(0xFFF87171);
+        return AppColors.danger;
       case 'synonym':
-        return const Color(0xFFFBBF24);
+        return AppColors.gold;
       default:
-        return kPurpleLight;
+        return AppColors.accent;
     }
   }
 
@@ -162,28 +150,30 @@ class _WordNotesScreenState extends State<WordNotesScreen> {
     final words = _filteredWords;
 
     return Scaffold(
-      backgroundColor: kBgDark,
+      backgroundColor: AppColors.bg,
       appBar: AppBar(
-        backgroundColor: kBgDark,
+        backgroundColor: AppColors.bg,
         elevation: 0,
-        title: const Text('📓 Vocabulary Notebook',
-            style: TextStyle(color: Colors.white)),
-        iconTheme: const IconThemeData(color: Colors.white),
+        title: const Text('📓 My Notebook',
+            style: TextStyle(color: AppColors.textPrimary)),
+        iconTheme: const IconThemeData(color: AppColors.textPrimary),
       ),
       body: SafeArea(
         child: Column(
           children: [
+            // Search
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: TextField(
                 controller: _searchController,
-                style: const TextStyle(color: Colors.white),
+                style: const TextStyle(color: AppColors.textPrimary),
                 decoration: InputDecoration(
-                  hintText: 'Search words or meanings...',
-                  hintStyle: const TextStyle(color: Colors.white38),
-                  prefixIcon: const Icon(Icons.search, color: Colors.white38),
+                  hintText: 'Search saved words...',
+                  hintStyle: const TextStyle(color: AppColors.textHint),
+                  prefixIcon:
+                      const Icon(Icons.search, color: AppColors.textHint),
                   filled: true,
-                  fillColor: kBgCard,
+                  fillColor: AppColors.card,
                   contentPadding: const EdgeInsets.symmetric(vertical: 0),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -192,19 +182,21 @@ class _WordNotesScreenState extends State<WordNotesScreen> {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  _filterChip('All', _NotebookFilter.all),
-                  const SizedBox(width: 8),
-                  _filterChip('Learned', _NotebookFilter.learned),
-                  const SizedBox(width: 8),
-                  _filterChip('Review', _NotebookFilter.review),
-                ],
+
+            // Word count
+            if (!_loading && _error == null)
+              Padding(
+                padding: const EdgeInsets.only(left: 16, bottom: 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${words.length} saved word${words.length == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                        color: AppColors.textSecondary, fontSize: 13),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
+
             Expanded(child: _buildBody(words)),
           ],
         ),
@@ -212,61 +204,61 @@ class _WordNotesScreenState extends State<WordNotesScreen> {
     );
   }
 
-  Widget _filterChip(String label, _NotebookFilter value) {
-    final selected = _filter == value;
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => setState(() => _filter = value),
-      selectedColor: kPurplePrimary,
-      backgroundColor: kBgCard,
-      labelStyle: TextStyle(
-        color: selected ? Colors.white : Colors.white70,
-        fontWeight: FontWeight.w600,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: kPurplePrimary.withOpacity(0.4)),
-      ),
-    );
-  }
-
   Widget _buildBody(List<WordNote> words) {
     if (_loading) {
       return const Center(
-          child: CircularProgressIndicator(color: kPurpleAccent));
+          child: CircularProgressIndicator(color: AppColors.primaryLight));
     }
     if (_error != null) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_error!, style: const TextStyle(color: Colors.white70)),
+            Text(_error!,
+                style: const TextStyle(color: AppColors.textSecondary)),
             const SizedBox(height: 12),
             TextButton(
                 onPressed: _loadWords,
-                child:
-                    const Text('Retry', style: TextStyle(color: kPurpleLight))),
+                child: const Text('Retry',
+                    style: TextStyle(color: AppColors.accent))),
           ],
         ),
       );
     }
     if (words.isEmpty) {
       return const Center(
-        child: Text(
-          'No words here yet.\nPlay a round to start filling your notebook!',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white54),
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('📖', style: TextStyle(fontSize: 48)),
+              SizedBox(height: 16),
+              Text(
+                'No saved words yet.',
+                style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 8),
+              Text(
+                'Tap the bookmark icon on word cards\nin the Result Screen to save words here.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+              ),
+            ],
+          ),
         ),
       );
     }
 
     return RefreshIndicator(
-      color: kPurpleAccent,
-      backgroundColor: kBgCard,
+      color: AppColors.primaryLight,
+      backgroundColor: AppColors.card,
       onRefresh: _loadWords,
       child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         itemCount: words.length,
         itemBuilder: (context, index) => _wordCard(words[index]),
       ),
@@ -277,74 +269,77 @@ class _WordNotesScreenState extends State<WordNotesScreen> {
     final color = _statusColor(note.status);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: kBgCard,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(16),
         border: Border(left: BorderSide(color: color, width: 4)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(note.word,
                         style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 17,
+                            color: AppColors.textPrimary,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold)),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: color.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: color.withOpacity(0.6)),
-                      ),
-                      child: Text(_statusLabel(note.status),
-                          style: TextStyle(
-                              color: color,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700)),
-                    ),
+                    if (note.pronunciation.isNotEmpty)
+                      Text('/${note.pronunciation}/',
+                          style: const TextStyle(
+                              color: AppColors.accent,
+                              fontSize: 13,
+                              fontStyle: FontStyle.italic)),
                   ],
                 ),
-                if (note.pronunciation.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text('/${note.pronunciation}/',
-                      style: const TextStyle(
-                          color: kPurpleLight,
-                          fontSize: 13,
-                          fontStyle: FontStyle.italic)),
-                ],
-                const SizedBox(height: 6),
-                Text(note.meaning,
-                    style:
-                        const TextStyle(color: Colors.white70, fontSize: 14)),
-              ],
-            ),
+              ),
+              // Status badge
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: color.withOpacity(0.4)),
+                ),
+                child: Text(_statusLabel(note.status),
+                    style: TextStyle(
+                        color: color,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600)),
+              ),
+            ],
           ),
-          Column(
+          const SizedBox(height: 10),
+          Text(note.meaning,
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 14)),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              // TTS
               IconButton(
-                icon: const Icon(Icons.volume_up_rounded, color: kPurpleLight),
+                icon: const Icon(Icons.volume_up_rounded,
+                    color: AppColors.accent, size: 22),
                 onPressed: () => _speak(note.word),
                 tooltip: 'Pronounce',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
               ),
+              const SizedBox(width: 16),
+              // Remove from notebook
               IconButton(
-                icon: Icon(
-                  note.learned
-                      ? Icons.check_circle
-                      : Icons.check_circle_outline,
-                  color:
-                      note.learned ? const Color(0xFF34D399) : Colors.white38,
-                ),
-                onPressed: () => _toggleLearned(note),
-                tooltip: note.learned ? 'Learned' : 'Mark as learned',
+                icon: const Icon(Icons.bookmark_remove_rounded,
+                    color: AppColors.danger, size: 22),
+                onPressed: () => _removeFromNotebook(note),
+                tooltip: 'Remove from notebook',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
               ),
             ],
           ),

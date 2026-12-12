@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 
 class BalloonPainter extends CustomPainter {
   final Color color;
@@ -62,7 +63,7 @@ class BalloonPainter extends CustomPainter {
       canvas.drawPath(
           path,
           Paint()
-            ..color = Colors.amber.withOpacity(0.45)
+            ..color = AppColors.gold.withOpacity(0.45)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 5
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7));
@@ -88,7 +89,7 @@ class SpikesPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.redAccent.withOpacity(0.85)
+      ..color = AppColors.danger.withOpacity(0.85)
       ..style = PaintingStyle.fill;
     final path = Path();
     int count = 14;

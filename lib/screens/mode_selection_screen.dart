@@ -1,21 +1,64 @@
 import 'package:flutter/material.dart';
 import 'topic_selection_screen.dart';
+import '../theme/app_colors.dart';
 
-class ModeSelectionScreen extends StatelessWidget {
+class ModeSelectionScreen extends StatefulWidget {
   const ModeSelectionScreen({super.key});
 
-  static const _bg = Color(0xFF0A0A14);
-  static const _card = Color(0xFF1A1A2E);
-  static const _border = Color(0xFF2A2A45);
-  static const _purple = Color(0xFF7C3AED);
-  static const _purpleLight = Color(0xFF9D5CF6);
-  static const _accent = Color(0xFFC084FC);
-  static const _textSecondary = Color(0xFF8B8BAD);
+  @override
+  State<ModeSelectionScreen> createState() => _ModeSelectionScreenState();
+}
+
+class _ModeSelectionScreenState extends State<ModeSelectionScreen> {
+  // 'survival' | 'time_attack' | 'zen'
+  String _gameType = 'survival';
+
+  void _goToTopics(String mode) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TopicSelectionScreen(mode: mode, gameType: _gameType),
+      ),
+    );
+  }
+
+  Widget _gameTypeChip(String value, String emoji, String label) {
+    final selected = _gameType == value;
+    return GestureDetector(
+      onTap: () => setState(() => _gameType = value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color:
+              selected ? AppColors.primary.withOpacity(0.25) : AppColors.card,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+              color: selected ? AppColors.primaryLight : AppColors.border,
+              width: selected ? 1.5 : 1),
+        ),
+        child: Column(
+          children: [
+            Text(emoji, style: const TextStyle(fontSize: 20)),
+            const SizedBox(height: 4),
+            Text(label,
+                style: TextStyle(
+                    color: selected
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                    fontSize: 12,
+                    fontWeight:
+                        selected ? FontWeight.bold : FontWeight.normal)),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _bg,
+      backgroundColor: AppColors.bg,
       body: Stack(
         children: [
           Positioned(
@@ -26,7 +69,7 @@ class ModeSelectionScreen extends StatelessWidget {
                   height: 380,
                   decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: _purple.withOpacity(0.2)))),
+                      color: AppColors.primary.withOpacity(0.2)))),
           Positioned(
               bottom: -100,
               right: -60,
@@ -35,9 +78,9 @@ class ModeSelectionScreen extends StatelessWidget {
                   height: 300,
                   decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: _accent.withOpacity(0.12)))),
+                      color: AppColors.accent.withOpacity(0.12)))),
           SafeArea(
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -48,7 +91,7 @@ class ModeSelectionScreen extends StatelessWidget {
                     child: IconButton(
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.arrow_back_ios_rounded,
-                          color: Colors.white70),
+                          color: AppColors.textSecondary),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -58,7 +101,7 @@ class ModeSelectionScreen extends StatelessWidget {
                     'Select Mode',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                        color: Colors.white,
+                        color: AppColors.textPrimary,
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.5),
@@ -67,53 +110,65 @@ class ModeSelectionScreen extends StatelessWidget {
                   const Text(
                     'Choose your challenge level',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: _textSecondary, fontSize: 14),
+                    style:
+                        TextStyle(color: AppColors.textSecondary, fontSize: 14),
                   ),
-                  const SizedBox(height: 48),
+                  const SizedBox(height: 28),
 
-                  // Easy Mode Card
+                  // Game type selector
+                  const Text('Game Type',
+                      style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                          child: _gameTypeChip('survival', '❤️', 'Survival')),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: _gameTypeChip(
+                              'time_attack', '⏱️', 'Time Attack')),
+                      const SizedBox(width: 10),
+                      Expanded(child: _gameTypeChip('zen', '🧘', 'Zen')),
+                    ],
+                  ),
+                  const SizedBox(height: 32),
+
+                  // Word Pop Mode Card
                   _ModeCard(
                     emoji: '🟢',
-                    title: 'Easy',
+                    title: 'Word Pop',
                     subtitle: 'Perfect for beginners',
                     description:
                         'Balloons rise from the bottom. Type the word to pop it before it reaches the top.',
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF1B4332), Color(0xFF2D6A4F)],
+                      colors: [AppColors.modeGreenDark, AppColors.modeGreen],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
-                    borderColor: const Color(0xFF52B788),
-                    glowColor: const Color(0xFF52B788),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) =>
-                              const TopicSelectionScreen(mode: 'easy')),
-                    ),
+                    borderColor: AppColors.primaryLight,
+                    glowColor: AppColors.primaryLight,
+                    onTap: () => _goToTopics('easy'),
                   ),
                   const SizedBox(height: 20),
 
-                  // Advanced Mode Card
+                  // Synonym Pop Mode Card
                   _ModeCard(
                     emoji: '🔴',
-                    title: 'Advanced',
+                    title: 'Synonym Pop',
                     subtitle: 'For IELTS warriors',
                     description:
                         'Pop the word, then its synonym balloon appears. Chain reactions test your vocabulary depth.',
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF6B1A1A), Color(0xFFB91C1C)],
+                      colors: [AppColors.modeGoldDark, AppColors.modeGold],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
-                    borderColor: const Color(0xFFEF4444),
-                    glowColor: const Color(0xFFEF4444),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) =>
-                              const TopicSelectionScreen(mode: 'advanced')),
-                    ),
+                    borderColor: AppColors.gold,
+                    glowColor: AppColors.gold,
+                    onTap: () => _goToTopics('advanced'),
                   ),
                 ],
               ),

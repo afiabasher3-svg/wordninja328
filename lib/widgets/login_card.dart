@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'banner_widget.dart';
 import 'gradient_button.dart';
-import 'package:wordninja/widgets/gradient_button.dart';
+import '../theme/app_colors.dart';
 
 class LoginCard extends StatelessWidget {
   final bool isLogin;
@@ -17,15 +17,6 @@ class LoginCard extends StatelessWidget {
   final VoidCallback onForgotPassword;
   final VoidCallback onDeleteAccount;
   final VoidCallback onTogglePassword;
-
-  static const _surface = Color(0xFF12121F);
-  static const _card = Color(0xFF1A1A2E);
-  static const _border = Color(0xFF2A2A45);
-  static const _purple = Color(0xFF7C3AED);
-  static const _purpleLight = Color(0xFF9D5CF6);
-  static const _accent = Color(0xFFC084FC);
-  static const _textPrimary = Color(0xFFF1F0FF);
-  static const _textSecondary = Color(0xFF8B8BAD);
 
   const LoginCard({
     super.key,
@@ -48,21 +39,21 @@ class LoginCard extends StatelessWidget {
       {Widget? suffix}) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(color: _textSecondary, fontSize: 14),
-      prefixIcon: Icon(icon, color: _textSecondary, size: 20),
+      hintStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+      prefixIcon: Icon(icon, color: AppColors.textSecondary, size: 20),
       suffixIcon: suffix,
       filled: true,
-      fillColor: _card,
+      fillColor: AppColors.card,
       contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
       border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _border)),
+          borderSide: const BorderSide(color: AppColors.border)),
       enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _border)),
+          borderSide: const BorderSide(color: AppColors.border)),
       focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _purple, width: 1.5)),
+          borderSide: const BorderSide(color: AppColors.primary, width: 1.5)),
     );
   }
 
@@ -71,9 +62,9 @@ class LoginCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: _surface,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _border),
+        border: Border.all(color: AppColors.border),
         boxShadow: [
           BoxShadow(
               color: Colors.black.withOpacity(0.4),
@@ -86,9 +77,9 @@ class LoginCard extends StatelessWidget {
         Container(
           height: 44,
           decoration: BoxDecoration(
-              color: _card,
+              color: AppColors.card,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: _border)),
+              border: Border.all(color: AppColors.border)),
           child: Row(children: [
             _tab('Login', isLogin),
             _tab('Register', !isLogin),
@@ -105,26 +96,29 @@ class LoginCard extends StatelessWidget {
             if (!isLogin) ...[
               TextField(
                 controller: usernameController,
-                style: const TextStyle(color: _textPrimary, fontSize: 15),
+                style:
+                    const TextStyle(color: AppColors.textPrimary, fontSize: 15),
                 decoration:
                     _inputDecoration('Username', Icons.person_outline_rounded),
-                cursorColor: _purpleLight,
+                cursorColor: AppColors.primaryLight,
               ),
               const SizedBox(height: 12),
             ],
             TextField(
               controller: emailController,
               keyboardType: TextInputType.emailAddress,
-              style: const TextStyle(color: _textPrimary, fontSize: 15),
+              style:
+                  const TextStyle(color: AppColors.textPrimary, fontSize: 15),
               decoration: _inputDecoration('Email', Icons.email_outlined),
-              cursorColor: _purpleLight,
+              cursorColor: AppColors.primaryLight,
             ),
             const SizedBox(height: 12),
             TextField(
               controller: passController,
               obscureText: !showPassword,
-              style: const TextStyle(color: _textPrimary, fontSize: 15),
-              cursorColor: _purpleLight,
+              style:
+                  const TextStyle(color: AppColors.textPrimary, fontSize: 15),
+              cursorColor: AppColors.primaryLight,
               decoration:
                   _inputDecoration('Password', Icons.lock_outline_rounded,
                       suffix: IconButton(
@@ -132,7 +126,7 @@ class LoginCard extends StatelessWidget {
                             showPassword
                                 ? Icons.visibility_off_outlined
                                 : Icons.visibility_outlined,
-                            color: _textSecondary,
+                            color: AppColors.textSecondary,
                             size: 20),
                         onPressed: onTogglePassword,
                       )),
@@ -152,7 +146,7 @@ class LoginCard extends StatelessWidget {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap),
               child: const Text('Forgot Password?',
-                  style: TextStyle(color: _accent, fontSize: 13)),
+                  style: TextStyle(color: AppColors.accent, fontSize: 13)),
             ),
           ),
         ],
@@ -162,9 +156,9 @@ class LoginCard extends StatelessWidget {
           BannerWidget(
             message: error,
             icon: Icons.warning_amber_rounded,
-            bgColor: Colors.redAccent.withOpacity(0.10),
-            borderColor: Colors.redAccent.withOpacity(0.35),
-            textColor: const Color(0xFFFF8A8A),
+            bgColor: AppColors.danger.withOpacity(0.10),
+            borderColor: AppColors.danger.withOpacity(0.35),
+            textColor: AppColors.errorSoft,
           ),
         ],
         if (success.isNotEmpty) ...[
@@ -172,9 +166,9 @@ class LoginCard extends StatelessWidget {
           BannerWidget(
             message: success,
             icon: Icons.check_circle_outline_rounded,
-            bgColor: Colors.greenAccent.withOpacity(0.08),
-            borderColor: Colors.greenAccent.withOpacity(0.30),
-            textColor: const Color(0xFF6EE7B7),
+            bgColor: AppColors.success.withOpacity(0.08),
+            borderColor: AppColors.success.withOpacity(0.30),
+            textColor: AppColors.successSoft,
           ),
         ],
 
@@ -190,7 +184,7 @@ class LoginCard extends StatelessWidget {
           TextButton(
             onPressed: loading ? null : onDeleteAccount,
             child: const Text('Delete Account',
-                style: TextStyle(color: Colors.redAccent, fontSize: 13)),
+                style: TextStyle(color: AppColors.danger, fontSize: 13)),
           ),
         ],
       ]),
@@ -206,12 +200,12 @@ class LoginCard extends StatelessWidget {
           curve: Curves.easeInOut,
           margin: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: active ? _purple : Colors.transparent,
+            color: active ? AppColors.primary : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
             boxShadow: active
                 ? [
                     BoxShadow(
-                        color: _purple.withOpacity(0.4),
+                        color: AppColors.primary.withOpacity(0.4),
                         blurRadius: 8,
                         offset: const Offset(0, 2))
                   ]
@@ -220,7 +214,7 @@ class LoginCard extends StatelessWidget {
           child: Center(
               child: Text(label,
                   style: TextStyle(
-                      color: active ? Colors.white : _textSecondary,
+                      color: active ? Colors.white : AppColors.textSecondary,
                       fontWeight: active ? FontWeight.w700 : FontWeight.w400,
                       fontSize: 14))),
         ),

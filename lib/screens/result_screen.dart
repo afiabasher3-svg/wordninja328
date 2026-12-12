@@ -1,17 +1,13 @@
 import 'package:flutter/material.dart';
 import '../models/word_note.dart';
+import '../services/supabase_service.dart';
 import '../widgets/gradient_button.dart';
 import 'mode_selection_screen.dart';
 import 'home_screen.dart';
 import 'word_notes_screen.dart';
+import '../theme/app_colors.dart';
 
-const Color kBgDark = Color(0xFF0A0A14);
-const Color kBgCard = Color(0xFF1A1A2E);
-const Color kPurplePrimary = Color(0xFF7C3AED);
-const Color kPurpleAccent = Color(0xFF9D5CF6);
-const Color kPurpleLight = Color(0xFFC084FC);
-
-class ResultScreen extends StatelessWidget {
+class ResultScreen extends StatefulWidget {
   final String topicEmoji;
   final String topicName;
   final int topicId;
@@ -43,6 +39,13 @@ class ResultScreen extends StatelessWidget {
     this.sessionWords = const [],
   });
 
+  @override
+  State<ResultScreen> createState() => _ResultScreenState();
+}
+
+class _ResultScreenState extends State<ResultScreen> {
+  final Set<String> _savedWords = {};
+
   String _formatDuration(Duration d) {
     final minutes = d.inMinutes;
     final seconds = d.inSeconds % 60;
@@ -50,10 +53,59 @@ class ResultScreen extends StatelessWidget {
     return '${seconds}s';
   }
 
+  Future<void> _toggleSave(WordNote note) async {
+    final word = note.word;
+    final newSaved = !_savedWords.contains(word);
+    setState(() {
+      if (newSaved) {
+        _savedWords.add(word);
+      } else {
+        _savedWords.remove(word);
+      }
+    });
+    try {
+      final userId = SupabaseService.client.auth.currentUser?.id;
+      if (userId == null) return;
+      await SupabaseService.client
+          .from('word_notes')
+          .update({'saved': newSaved})
+          .eq('user_id', userId)
+          .eq('word', word)
+          .eq('topic_id', note.topicId)
+          .eq('mode', note.mode);
+    } catch (_) {}
+  }
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'popped':
+        return AppColors.success;
+      case 'missed':
+        return AppColors.danger;
+      case 'synonym':
+        return AppColors.gold;
+      default:
+        return AppColors.accent;
+    }
+  }
+
+  String _statusLabel(String status) {
+    switch (status) {
+      case 'popped':
+        return '✅ Popped';
+      case 'missed':
+        return '❌ Missed';
+      case 'synonym':
+        return '⭐ Synonym';
+      default:
+        return status;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kBgDark,
+      backgroundColor: AppColors.bg,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -62,22 +114,23 @@ class ResultScreen extends StatelessWidget {
             children: [
               const SizedBox(height: 12),
               Center(
-                child: Text(topicEmoji, style: const TextStyle(fontSize: 56)),
+                child: Text(widget.topicEmoji,
+                    style: const TextStyle(fontSize: 56)),
               ),
               const SizedBox(height: 8),
               Center(
-                child: Text(topicName,
+                child: Text(widget.topicName,
                     style: const TextStyle(
-                        color: Colors.white,
+                        color: AppColors.textPrimary,
                         fontSize: 22,
                         fontWeight: FontWeight.bold)),
               ),
               const SizedBox(height: 4),
               Center(
                 child: Text(
-                  mode == 'advanced' ? '🔴 Advanced Mode' : '🟢 Easy Mode',
+                  widget.mode == 'advanced' ? '🔴 Synonym Pop' : '🟢 Word Pop',
                   style: const TextStyle(
-                      color: kPurpleLight,
+                      color: AppColors.accent,
                       fontSize: 14,
                       fontWeight: FontWeight.w600),
                 ),
@@ -87,6 +140,131 @@ class ResultScreen extends StatelessWidget {
               const SizedBox(height: 20),
               _buildStatsGrid(),
               const SizedBox(height: 28),
+
+              // Word Gallery
+              if (widget.sessionWords.isNotEmpty) ...[
+                const Text('Word Gallery',
+                    style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                const Text('Swipe to browse • 🔖 to save to notebook',
+                    style: TextStyle(
+                        color: AppColors.textSecondary, fontSize: 12)),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 200,
+                  child: PageView.builder(
+                    itemCount: widget.sessionWords.length,
+                    controller: PageController(viewportFraction: 0.88),
+                    itemBuilder: (context, index) {
+                      final note = widget.sessionWords[index];
+                      final isSaved = _savedWords.contains(note.word);
+                      final color = _statusColor(note.status);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: AppColors.card,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                                color: color.withOpacity(0.5), width: 1.5),
+                            boxShadow: [
+                              BoxShadow(
+                                  color: color.withOpacity(0.2),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4))
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(note.word,
+                                            style: const TextStyle(
+                                                color: AppColors.textPrimary,
+                                                fontSize: 22,
+                                                fontWeight: FontWeight.bold)),
+                                        if (note.pronunciation.isNotEmpty)
+                                          Text('/${note.pronunciation}/',
+                                              style: const TextStyle(
+                                                  color: AppColors.accent,
+                                                  fontSize: 13,
+                                                  fontStyle: FontStyle.italic)),
+                                      ],
+                                    ),
+                                  ),
+                                  GestureDetector(
+                                    onTap: () => _toggleSave(note),
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 200),
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: isSaved
+                                            ? AppColors.primary
+                                            : Colors.transparent,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                            color: isSaved
+                                                ? AppColors.primary
+                                                : AppColors.textHint,
+                                            width: 1.5),
+                                      ),
+                                      child: Icon(
+                                        isSaved
+                                            ? Icons.bookmark
+                                            : Icons.bookmark_border,
+                                        color: isSaved
+                                            ? Colors.white
+                                            : AppColors.textHint,
+                                        size: 20,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: color.withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border:
+                                      Border.all(color: color.withOpacity(0.4)),
+                                ),
+                                child: Text(_statusLabel(note.status),
+                                    style: TextStyle(
+                                        color: color,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600)),
+                              ),
+                              const SizedBox(height: 10),
+                              Expanded(
+                                child: Text(note.meaning,
+                                    style: const TextStyle(
+                                        color: AppColors.textSecondary,
+                                        fontSize: 14),
+                                    overflow: TextOverflow.fade),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 28),
+              ],
 
               // Play Again
               GradientButton(
@@ -101,33 +279,6 @@ class ResultScreen extends StatelessWidget {
               ),
               const SizedBox(height: 14),
 
-              // Review Words
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  side: const BorderSide(color: kPurpleAccent, width: 1.5),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                ),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => WordNotesScreen(
-                        initialTopicId: topicId,
-                        initialMode: mode,
-                      ),
-                    ),
-                  );
-                },
-                child: const Text('📓 Review Words',
-                    style: TextStyle(
-                        color: kPurpleLight,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600)),
-              ),
-              const SizedBox(height: 10),
-
               // Home
               TextButton(
                 onPressed: () {
@@ -138,7 +289,8 @@ class ResultScreen extends StatelessWidget {
                   );
                 },
                 child: const Text('🏠 Home',
-                    style: TextStyle(color: Colors.white70, fontSize: 15)),
+                    style: TextStyle(
+                        color: AppColors.textSecondary, fontSize: 15)),
               ),
               const SizedBox(height: 12),
             ],
@@ -153,14 +305,14 @@ class ResultScreen extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 24),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [kPurplePrimary, kPurpleAccent],
+          colors: [AppColors.primary, AppColors.primaryLight],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-              color: kPurplePrimary.withOpacity(0.35),
+              color: AppColors.primary.withOpacity(0.35),
               blurRadius: 20,
               offset: const Offset(0, 8)),
         ],
@@ -174,7 +326,7 @@ class ResultScreen extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                   letterSpacing: 1.5)),
           const SizedBox(height: 6),
-          Text('$finalScore',
+          Text('${widget.finalScore}',
               style: const TextStyle(
                   color: Colors.white,
                   fontSize: 48,
@@ -186,53 +338,49 @@ class ResultScreen extends StatelessWidget {
 
   Widget _buildStatsGrid() {
     final stats = [
-      _StatItem('Accuracy', '${accuracy.toStringAsFixed(0)}%', Icons.gps_fixed),
-      _StatItem('WPM', '${wpm.toStringAsFixed(0)}', Icons.speed),
-      _StatItem('Level Reached', '$levelReached', Icons.stairs),
+      _StatItem('Accuracy', '${widget.accuracy.toStringAsFixed(0)}%',
+          Icons.gps_fixed),
+      _StatItem('WPM', '${widget.wpm.toStringAsFixed(0)}', Icons.speed),
+      _StatItem('Level Reached', '${widget.levelReached}', Icons.stairs),
+      _StatItem('Time Played', _formatDuration(widget.timePlayed),
+          Icons.timer_outlined),
       _StatItem(
-          'Time Played', _formatDuration(timePlayed), Icons.timer_outlined),
-      _StatItem('Words Popped', '$wordsPopped', Icons.check_circle_outline),
-      _StatItem('Words Missed', '$wordsMissed', Icons.cancel_outlined),
-      _StatItem('Synonyms', '$synonymsCompleted', Icons.auto_awesome),
+          'Words Popped', '${widget.wordsPopped}', Icons.check_circle_outline),
+      _StatItem('Words Missed', '${widget.wordsMissed}', Icons.cancel_outlined),
+      _StatItem('Synonyms', '${widget.synonymsCompleted}', Icons.auto_awesome),
     ];
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: stats.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 2.1,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-      ),
-      itemBuilder: (context, index) {
-        final s = stats[index];
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: kBgCard,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: kPurplePrimary.withOpacity(0.25)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(s.icon, color: kPurpleLight, size: 15),
-              const SizedBox(height: 3),
-              Text(s.value,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold)),
-              Text(s.label,
-                  style: const TextStyle(color: Colors.white54, fontSize: 10)),
-            ],
-          ),
-        );
-      },
+    return Column(
+      children: stats
+          .map((s) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border:
+                        Border.all(color: AppColors.primary.withOpacity(0.25)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(s.icon, color: AppColors.accent, size: 20),
+                      const SizedBox(width: 12),
+                      Text(s.label,
+                          style: const TextStyle(
+                              color: AppColors.textSecondary, fontSize: 14)),
+                      const Spacer(),
+                      Text(s.value,
+                          style: const TextStyle(
+                              color: AppColors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ),
+              ))
+          .toList(),
     );
   }
 }

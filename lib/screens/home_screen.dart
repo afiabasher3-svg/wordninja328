@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'mode_selection_screen.dart';
 import 'login_screen.dart';
 import 'word_notes_screen.dart';
+import '../widgets/gradient_button.dart';
+import '../theme/app_colors.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -14,14 +17,6 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   Map<String, dynamic>? _profile;
   bool _loading = true;
-
-  static const _bg = Color(0xFF0A0A14);
-  static const _card = Color(0xFF1A1A2E);
-  static const _border = Color(0xFF2A2A45);
-  static const _purple = Color(0xFF7C3AED);
-  static const _purpleLight = Color(0xFF9D5CF6);
-  static const _accent = Color(0xFFC084FC);
-  static const _textSecondary = Color(0xFF8B8BAD);
 
   @override
   void initState() {
@@ -52,12 +47,49 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _onExitConfirm() async {
+    final exit = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Want to exit?',
+            style: TextStyle(
+                color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
+        content: const Text('Are you sure you want to close the app?',
+            style: TextStyle(color: AppColors.textSecondary)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel',
+                style: TextStyle(
+                    color: AppColors.primaryLight,
+                    fontWeight: FontWeight.bold)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Yes',
+                style: TextStyle(
+                    color: AppColors.danger, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (exit == true) {
+      SystemNavigator.pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _onExitConfirm();
+      },
       child: Scaffold(
-        backgroundColor: _bg,
+        backgroundColor: AppColors.bg,
         body: Stack(
           children: [
             Positioned(
@@ -68,7 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     height: 380,
                     decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: _purple.withOpacity(0.2)))),
+                        color: AppColors.primary.withOpacity(0.2)))),
             Positioned(
                 bottom: -100,
                 right: -60,
@@ -77,12 +109,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     height: 300,
                     decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: _accent.withOpacity(0.12)))),
+                        color: AppColors.accent.withOpacity(0.12)))),
             SafeArea(
               child: _loading
                   ? const Center(
                       child:
-                          CircularProgressIndicator(color: Color(0xFF7C3AED)))
+                          CircularProgressIndicator(color: AppColors.primary))
                   : SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 24, vertical: 20),
@@ -99,19 +131,20 @@ class _HomeScreenState extends State<HomeScreen> {
                                   Text(
                                     'Hello, ${_profile?['username'] ?? 'Ninja'}! 👋',
                                     style: const TextStyle(
-                                        color: Colors.white,
+                                        color: AppColors.textPrimary,
                                         fontSize: 20,
                                         fontWeight: FontWeight.bold),
                                   ),
                                   const Text('Ready to type?',
                                       style: TextStyle(
-                                          color: _textSecondary, fontSize: 13)),
+                                          color: AppColors.textSecondary,
+                                          fontSize: 13)),
                                 ],
                               ),
                               IconButton(
                                 onPressed: _logout,
                                 icon: const Icon(Icons.logout_rounded,
-                                    color: _textSecondary),
+                                    color: AppColors.textSecondary),
                                 tooltip: 'Logout',
                               ),
                             ],
@@ -125,12 +158,13 @@ class _HomeScreenState extends State<HomeScreen> {
                               height: 120,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: _card,
+                                color: AppColors.card,
                                 border: Border.all(
-                                    color: _purple.withOpacity(0.6), width: 2),
+                                    color: AppColors.primary.withOpacity(0.6),
+                                    width: 2),
                                 boxShadow: [
                                   BoxShadow(
-                                      color: _purple.withOpacity(0.4),
+                                      color: AppColors.primary.withOpacity(0.4),
                                       blurRadius: 30,
                                       spreadRadius: 5)
                                 ],
@@ -143,8 +177,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SizedBox(height: 12),
                           ShaderMask(
                             shaderCallback: (bounds) => const LinearGradient(
-                                    colors: [_purpleLight, _accent])
-                                .createShader(bounds),
+                                colors: [
+                                  AppColors.primaryLight,
+                                  AppColors.accent
+                                ]).createShader(bounds),
                             child: const Text('Word Ninja',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
@@ -159,9 +195,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           Container(
                             padding: const EdgeInsets.all(20),
                             decoration: BoxDecoration(
-                              color: _card,
+                              color: AppColors.card,
                               borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: _border),
+                              border: Border.all(color: AppColors.border),
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -187,14 +223,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                 borderRadius: BorderRadius.circular(16),
                                 gradient: const LinearGradient(
                                     colors: [
-                                      Color(0xFF7C3AED),
-                                      Color(0xFF9D3AED)
+                                      AppColors.primary,
+                                      AppColors.buttonEnd
                                     ],
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight),
                                 boxShadow: [
                                   BoxShadow(
-                                      color: _purple.withOpacity(0.5),
+                                      color: AppColors.primary.withOpacity(0.5),
                                       blurRadius: 20,
                                       offset: const Offset(0, 6))
                                 ],
@@ -232,20 +268,33 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(height: 16),
 
+                          // Vocabulary Notebook
+                          GradientButton(
+                            label: 'Vocabulary Notebook 📓',
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) => const WordNotesScreen()),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 16),
+
                           // How to play
                           Container(
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
-                              color: _card,
+                              color: AppColors.card,
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: _border),
+                              border: Border.all(color: AppColors.border),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text('How to Play',
                                     style: TextStyle(
-                                        color: Colors.white,
+                                        color: AppColors.textPrimary,
                                         fontSize: 15,
                                         fontWeight: FontWeight.bold)),
                                 const SizedBox(height: 10),
@@ -276,13 +325,16 @@ class _HomeScreenState extends State<HomeScreen> {
       const SizedBox(height: 4),
       Text(value,
           style: const TextStyle(
-              color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-      Text(label, style: const TextStyle(color: _textSecondary, fontSize: 11)),
+              color: AppColors.textPrimary,
+              fontSize: 18,
+              fontWeight: FontWeight.bold)),
+      Text(label,
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
     ]);
   }
 
   Widget _divider() {
-    return Container(width: 1, height: 40, color: _border);
+    return Container(width: 1, height: 40, color: AppColors.border);
   }
 
   Widget _howToItem(String emoji, String text) {
@@ -291,7 +343,9 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Row(children: [
         Text(emoji, style: const TextStyle(fontSize: 16)),
         const SizedBox(width: 8),
-        Text(text, style: const TextStyle(color: _textSecondary, fontSize: 13)),
+        Text(text,
+            style:
+                const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
       ]),
     );
   }

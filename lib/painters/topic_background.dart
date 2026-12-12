@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/topic.dart';
+import '../theme/app_colors.dart';
 
 /// A single decorative emoji placed in the background pattern.
 class _Motif {
@@ -57,7 +58,7 @@ class TopicBackground extends StatelessWidget {
   /// Blended gradient: each selected topic contributes a translucent color
   /// stop, fading into the app's base dark color at the bottom.
   LinearGradient get _gradient {
-    const base = Color(0xFF0A0A14);
+    const base = AppColors.bg;
     if (topics.length <= 1) {
       final c = topics.isNotEmpty ? topics.first.bgColor : base;
       return LinearGradient(

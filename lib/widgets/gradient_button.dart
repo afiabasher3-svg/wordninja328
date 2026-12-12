@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 
 class GradientButton extends StatelessWidget {
   final String label;
   final VoidCallback onPressed;
   final bool loading;
-
-  static const _purple = Color(0xFF7C3AED);
-  static const _purpleLight = Color(0xFF9D5CF6);
-  static const _card = Color(0xFF1A1A2E);
 
   const GradientButton({
     super.key,
@@ -26,15 +23,15 @@ class GradientButton extends StatelessWidget {
           gradient: loading
               ? null
               : const LinearGradient(
-                  colors: [_purple, Color(0xFF9D3AED)],
+                  colors: [AppColors.primary, AppColors.buttonEnd],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight),
-          color: loading ? _card : null,
+          color: loading ? AppColors.card : null,
           boxShadow: loading
               ? null
               : [
                   BoxShadow(
-                      color: _purple.withOpacity(0.45),
+                      color: AppColors.primary.withOpacity(0.45),
                       blurRadius: 16,
                       offset: const Offset(0, 4))
                 ],
@@ -52,7 +49,7 @@ class GradientButton extends StatelessWidget {
                   width: 22,
                   height: 22,
                   child: CircularProgressIndicator(
-                      color: _purpleLight, strokeWidth: 2.5))
+                      color: AppColors.primaryLight, strokeWidth: 2.5))
               : Text(label,
                   style: const TextStyle(
                       fontSize: 15,

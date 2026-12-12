@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'banner_widget.dart';
 import 'gradient_button.dart';
+import '../theme/app_colors.dart';
 
 class OtpCard extends StatelessWidget {
   final TextEditingController otpController;
@@ -9,14 +10,6 @@ class OtpCard extends StatelessWidget {
   final bool loading;
   final VoidCallback onVerify;
   final VoidCallback onBack;
-
-  static const _surface = Color(0xFF12121F);
-  static const _card = Color(0xFF1A1A2E);
-  static const _border = Color(0xFF2A2A45);
-  static const _purple = Color(0xFF7C3AED);
-  static const _accent = Color(0xFFC084FC);
-  static const _textPrimary = Color(0xFFF1F0FF);
-  static const _textSecondary = Color(0xFF8B8BAD);
 
   const OtpCard({
     super.key,
@@ -33,9 +26,9 @@ class OtpCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: _surface,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _border),
+        border: Border.all(color: AppColors.border),
         boxShadow: [
           BoxShadow(
               color: Colors.black.withOpacity(0.4),
@@ -44,19 +37,20 @@ class OtpCard extends StatelessWidget {
         ],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Icon(Icons.mark_email_read_outlined, color: _accent, size: 48),
+        const Icon(Icons.mark_email_read_outlined,
+            color: AppColors.accent, size: 48),
         const SizedBox(height: 12),
         const Text('Verify Your Email',
             textAlign: TextAlign.center,
             style: TextStyle(
-                color: Colors.white,
+                color: AppColors.textPrimary,
                 fontSize: 20,
                 fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         Text('We sent an OTP to\n$pendingEmail',
             textAlign: TextAlign.center,
             style: const TextStyle(
-                color: _textSecondary, fontSize: 13, height: 1.5)),
+                color: AppColors.textSecondary, fontSize: 13, height: 1.5)),
         const SizedBox(height: 24),
         TextField(
           controller: otpController,
@@ -64,25 +58,27 @@ class OtpCard extends StatelessWidget {
           textAlign: TextAlign.center,
           maxLength: 6,
           style: const TextStyle(
-              color: _textPrimary,
+              color: AppColors.textPrimary,
               fontSize: 28,
               letterSpacing: 10,
               fontWeight: FontWeight.bold),
           decoration: InputDecoration(
             hintText: '------',
-            hintStyle: const TextStyle(color: _textSecondary, letterSpacing: 8),
+            hintStyle: const TextStyle(
+                color: AppColors.textSecondary, letterSpacing: 8),
             counterText: '',
             filled: true,
-            fillColor: _card,
+            fillColor: AppColors.card,
             border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: _border)),
+                borderSide: const BorderSide(color: AppColors.border)),
             enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: _border)),
+                borderSide: const BorderSide(color: AppColors.border)),
             focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: _purple, width: 1.5)),
+                borderSide:
+                    const BorderSide(color: AppColors.primary, width: 1.5)),
           ),
         ),
         const SizedBox(height: 8),
@@ -90,9 +86,9 @@ class OtpCard extends StatelessWidget {
           BannerWidget(
             message: error,
             icon: Icons.warning_amber_rounded,
-            bgColor: Colors.redAccent.withOpacity(0.10),
-            borderColor: Colors.redAccent.withOpacity(0.35),
-            textColor: const Color(0xFFFF8A8A),
+            bgColor: AppColors.danger.withOpacity(0.10),
+            borderColor: AppColors.danger.withOpacity(0.35),
+            textColor: AppColors.errorSoft,
           ),
         const SizedBox(height: 16),
         GradientButton(
@@ -100,8 +96,8 @@ class OtpCard extends StatelessWidget {
         const SizedBox(height: 12),
         TextButton(
           onPressed: onBack,
-          child:
-              const Text('← Back to Login', style: TextStyle(color: _accent)),
+          child: const Text('← Back to Login',
+              style: TextStyle(color: AppColors.accent)),
         ),
       ]),
     );

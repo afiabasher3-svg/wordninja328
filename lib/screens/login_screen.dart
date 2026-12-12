@@ -5,6 +5,7 @@ import '../widgets/otp_card.dart';
 import '../widgets/login_card.dart';
 import '../utils/error_helper.dart';
 import 'forgot_password_screen.dart';
+import '../theme/app_colors.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -31,13 +32,6 @@ class _LoginScreenState extends State<LoginScreen>
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
   late Animation<Offset> _slideAnim;
-
-  static const _bg = Color(0xFF0A0A14);
-  static const _card = Color(0xFF1A1A2E);
-  static const _purple = Color(0xFF7C3AED);
-  static const _purpleLight = Color(0xFF9D5CF6);
-  static const _accent = Color(0xFFC084FC);
-  static const _textSecondary = Color(0xFF8B8BAD);
 
   @override
   void initState() {
@@ -189,23 +183,24 @@ class _LoginScreenState extends State<LoginScreen>
     final confirm = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        backgroundColor: _card,
+        backgroundColor: AppColors.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Delete Account?',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            style: TextStyle(
+                color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
         content: const Text(
             'This action is permanent and cannot be undone. All your progress will be lost.',
-            style: TextStyle(color: Color(0xFF8B8BAD))),
+            style: TextStyle(color: AppColors.textSecondary)),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
               child: const Text('Cancel',
-                  style: TextStyle(color: Color(0xFFC084FC)))),
+                  style: TextStyle(color: AppColors.accent))),
           TextButton(
               onPressed: () => Navigator.pop(context, true),
               child: const Text('Delete',
                   style: TextStyle(
-                      color: Colors.redAccent, fontWeight: FontWeight.bold))),
+                      color: AppColors.danger, fontWeight: FontWeight.bold))),
         ],
       ),
     );
@@ -241,17 +236,17 @@ class _LoginScreenState extends State<LoginScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _bg,
+      backgroundColor: AppColors.bg,
       body: Stack(
         children: [
           Positioned(
               top: -120,
               left: -80,
-              child: _glowBlob(_purple.withOpacity(0.25), 380)),
+              child: _glowBlob(AppColors.primary.withOpacity(0.25), 380)),
           Positioned(
               bottom: -100,
               right: -60,
-              child: _glowBlob(_accent.withOpacity(0.15), 300)),
+              child: _glowBlob(AppColors.accent.withOpacity(0.15), 300)),
           SafeArea(
             child: Center(
               child: SingleChildScrollView(
@@ -324,11 +319,12 @@ class _LoginScreenState extends State<LoginScreen>
         height: 80,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: _card,
-          border: Border.all(color: _purple.withOpacity(0.6), width: 2),
+          color: AppColors.card,
+          border:
+              Border.all(color: AppColors.primary.withOpacity(0.6), width: 2),
           boxShadow: [
             BoxShadow(
-                color: _purple.withOpacity(0.35),
+                color: AppColors.primary.withOpacity(0.35),
                 blurRadius: 24,
                 spreadRadius: 2)
           ],
@@ -337,9 +333,9 @@ class _LoginScreenState extends State<LoginScreen>
       ),
       const SizedBox(height: 16),
       ShaderMask(
-        shaderCallback: (bounds) =>
-            const LinearGradient(colors: [_purpleLight, _accent])
-                .createShader(bounds),
+        shaderCallback: (bounds) => const LinearGradient(
+                colors: [AppColors.primaryLight, AppColors.accent])
+            .createShader(bounds),
         child: const Text('Word Ninja',
             style: TextStyle(
                 fontSize: 30,
@@ -349,7 +345,7 @@ class _LoginScreenState extends State<LoginScreen>
       ),
       const SizedBox(height: 6),
       Text(_isLogin ? 'Welcome back, Ninja! 🥷' : 'Join the dojo today! ⚔️',
-          style: const TextStyle(color: _textSecondary, fontSize: 14)),
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 14)),
     ]);
   }
 }
