@@ -1,6 +1,6 @@
 // lib/models/word_note.dart
 //
-// NEW FILE — does not touch or rename anything in models/word_tile.dart.
+// NEW FILE - does not touch or rename anything in models/word_tile.dart.
 // Represents one row of the `word_notes` table / one vocabulary entry.
 
 class WordNote {
@@ -8,6 +8,7 @@ class WordNote {
   final String word;
   final String meaning;
   final String pronunciation;
+  final String exampleSentence;
   final int topicId;
   final String mode; // 'easy' | 'advanced'
   final String status; // 'popped' | 'missed' | 'synonym'
@@ -19,6 +20,7 @@ class WordNote {
     required this.word,
     required this.meaning,
     required this.pronunciation,
+    this.exampleSentence = '',
     required this.topicId,
     required this.mode,
     required this.status,
@@ -36,6 +38,7 @@ class WordNote {
       word: (map['word'] ?? '') as String,
       meaning: (map['meaning'] ?? '') as String,
       pronunciation: (map['pronunciation'] ?? '') as String,
+      exampleSentence: (map['example_sentence'] ?? '') as String,
       topicId: map['topic_id'] is int
           ? map['topic_id'] as int
           : int.tryParse('${map['topic_id']}') ?? 0,
@@ -55,6 +58,8 @@ class WordNote {
       'word': word,
       'meaning': meaning,
       'pronunciation': pronunciation,
+      // Only sent when non-empty; the word_notes table needs an example_sentence column
+      if (exampleSentence.isNotEmpty) 'example_sentence': exampleSentence,
       'topic_id': topicId,
       'mode': mode,
       'status': status,
@@ -73,6 +78,7 @@ class WordNote {
       word: word,
       meaning: meaning,
       pronunciation: pronunciation,
+      exampleSentence: exampleSentence,
       topicId: topicId,
       mode: mode,
       status: status ?? this.status,
