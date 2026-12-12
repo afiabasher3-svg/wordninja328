@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'dart:async';
 import 'dart:math';
 import '../models/word_tile.dart';
+import '../utils/burst_layout.dart';
 import '../models/word_note.dart';
 import '../models/topic.dart';
 import '../painters/balloon_painter.dart';
@@ -9,33 +12,37 @@ import '../painters/topic_background.dart';
 import 'login_screen.dart';
 import 'home_screen.dart';
 import 'result_screen.dart';
+import '../theme/app_colors.dart';
 
 class GameScreen extends StatefulWidget {
   final String mode;
   final List<Topic> topics;
 
-  /// Part 9: when set, the game should be seeded from these words
-  /// instead of (or in addition to) the normal topic pool.
+  /// 'survival' (default, 3 lives), 'time_attack' (60s countdown, no
+  /// lives lost from missed balloons), or 'free_play' (no lives, no timer,
+  /// endless practice — player quits manually).
+  final String gameType;
+
   final List<WordNote>? reviewWords;
 
   const GameScreen({
     super.key,
     required this.mode,
     required this.topics,
+    this.gameType = 'survival',
     this.reviewWords,
   });
 
-  // Convenience accessors so the rest of the screen reads naturally when
-  // one or several topics are in play.
   List<int> get topicIds => topics.map((t) => t.id).toList();
   Color get themeColor => topics.first.themeColor;
   Color get bgColor => topics.first.bgColor;
   String get topicName => topics.map((t) => t.name).join(' + ');
   String get topicEmoji => topics.map((t) => t.emoji).join(' ');
 
-  /// Primary topic id — used for session tracking / result screen when a
-  /// single representative topic id is needed (e.g. multi-topic sessions
-  /// are recorded under their first topic).
+  bool get isTimeAttack => gameType == 'time_attack';
+  // zen → free_play (backward-compat: both values are accepted)
+  bool get isFreePlay => gameType == 'free_play' || gameType == 'zen';
+  bool get usesLives => gameType == 'survival';
   int get topicId => topics.first.id;
 
   @override
@@ -44,6 +51,8 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   final _controller = TextEditingController();
+  // Dedicated FocusNode — lets us focus the keyboard manually
+  final _inputFocus = FocusNode();
   final _random = Random();
   List<WordTile> tiles = [];
   List<_Particle> particles = [];
@@ -56,10 +65,25 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   bool _flashRed = false;
   List<Map<String, dynamic>> _wordPool = [];
 
-  // --- Vocabulary Notebook session tracking (Part 3) ---
   final List<WordNote> _sessionWords = [];
-  final Set<String> _sessionWordKeys = {}; // de-dup guard
+  final Set<String> _sessionWordKeys = {};
   final Stopwatch _sessionStopwatch = Stopwatch();
+
+  static const int _timeAttackSeconds = 60;
+  int _secondsLeft = _timeAttackSeconds;
+  Timer? _countdownTimer;
+
+  // --- Synonym Pop (mother/burst) mode bookkeeping ---
+  int _groupIdCounter = 0;
+  final Set<String> _motherSpawnedForGroup = {};
+  static const int _burstTotalTicks = 14;
+
+  // --- Golden Balloon Rain (level-up celebration) ---
+  late AnimationController _rainController;
+  late AnimationController _levelTextController;
+  List<_RainBalloon> _rainBalloons = [];
+  bool _rainActive = false;
+  int _lastCelebLevel = 0;
 
   late AnimationController _gameLoop;
 
@@ -70,6 +94,21 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(days: 1),
     )..addListener(_tick);
+
+    _rainController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1500),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _rainActive = false);
+        }
+      });
+
+    _levelTextController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+
     _loadWords();
   }
 
@@ -84,24 +123,19 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     });
   }
 
-  /// Looks up a word's own topic so multi-topic games can color/tag each
-  /// balloon by the topic it actually belongs to.
   Topic _topicForWord(Map<String, dynamic> wordData) {
     final id = wordData['topic_id'];
     return widget.topics
         .firstWhere((t) => t.id == id, orElse: () => widget.topics.first);
   }
 
-  // Synonym balloons unlock once the player has leveled up a bit, on top of
-  // the existing advanced-mode behavior.
-  static const int _synonymUnlockLevel = 3;
   bool get _synonymsActive => widget.mode == 'advanced';
 
-  /// status must be one of: 'popped' | 'missed' | 'synonym'
   void _trackSessionWord({
     required String word,
     String? meaning,
     String? pronunciation,
+    String? exampleSentence,
     int? topicId,
     required String status,
   }) {
@@ -109,17 +143,15 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       word: word,
       meaning: meaning ?? '',
       pronunciation: pronunciation ?? '',
+      exampleSentence: exampleSentence ?? '',
       topicId: topicId ?? widget.topicId,
       mode: widget.mode,
       status: status,
     );
 
-    // Avoid duplicate entries for the same word+topic+mode within one session.
     if (_sessionWordKeys.add(note.sessionKey)) {
       _sessionWords.add(note);
     } else {
-      // Word already tracked this session — upgrade its status if the
-      // new interaction is "better" (popped/synonym should win over missed).
       final idx =
           _sessionWords.indexWhere((w) => w.sessionKey == note.sessionKey);
       if (idx != -1 &&
@@ -148,12 +180,44 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _gameStart = DateTime.now();
       _controller.clear();
       _flashRed = false;
+      _secondsLeft = _timeAttackSeconds;
+      _spawnInterval = 160;
+      _rainActive = false;
+      _rainBalloons = [];
+      _lastCelebLevel = 0;
+      _groupIdCounter = 0;
+      _motherSpawnedForGroup.clear();
     });
     _sessionStopwatch
       ..reset()
       ..start();
+    _countdownTimer?.cancel();
+    if (widget.isTimeAttack) {
+      _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+        if (!gameActive) {
+          t.cancel();
+          return;
+        }
+        setState(() => _secondsLeft--);
+        if (_secondsLeft <= 0) {
+          t.cancel();
+          _endGame();
+        }
+      });
+    }
     _gameLoop.forward(from: 0);
-    _spawnWord();
+    setState(() {
+      if (_synonymsActive) {
+        // Synonym Pop: start with just one mother balloon
+        _spawnMother();
+      } else {
+        for (int i = 0; i < 3; i++) {
+          _doSpawnWord();
+        }
+      }
+    });
+    // Keep the keyboard up once the game starts
+    Future.microtask(() => _inputFocus.requestFocus());
   }
 
   double get _screenHeight => MediaQuery.of(context).size.height;
@@ -169,7 +233,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         y: y,
         vx: cos(angle) * speed,
         vy: sin(angle) * speed,
-        color: isSpike ? Colors.redAccent : color,
+        color: isSpike ? AppColors.danger : color,
         life: 1.0,
         isSpike: isSpike,
       ));
@@ -180,11 +244,35 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     if (!gameActive) return;
     _tickCount++;
     setState(() {
-      // Speed climbs faster with each level so higher levels feel
-      // noticeably more intense, not just marginally quicker.
-      double speed = 0.4 + (level * 0.08) + (level * level * 0.004);
+      double speed = 0.4 + (level * 0.045) + (level * level * 0.0015);
+      // Boundary line: bottom 60% of screen = fast zone,
+      // top 40% = slow zone.
+      final midpoint = _screenHeight * 0.4;
+      const bottomHalfBoost = 3.2; // bottom (fast) zone
+      const topHalfSlow = 0.5; // top (slow) zone
+
       for (var t in tiles) {
-        if (!t.isPopping) t.y -= t.isPower ? speed * 0.85 : speed;
+        if (t.isPopping) continue;
+
+        if (t.burstTicksRemaining > 0) {
+          // Outward burst (mother→synonym spawn animation).
+          // Horizontal: eased toward a fixed target offset — guarantees
+          // the 3 synonyms end up spaced apart, not stacked near-center.
+          final progress = 1 - (t.burstTicksRemaining / _burstTotalTicks);
+          final eased = 1 - pow(1 - progress, 3).toDouble(); // easeOutCubic
+          t.x = (t.burstStartX + t.burstTargetOffsetX * eased)
+              .clamp(10.0, _screenWidth - 120.0);
+          // Vertical: eased toward a fixed target offset too. The side
+          // balloons go up a little, the middle one comes down a little,
+          // so the three never overlap each other.
+          t.y = t.burstStartY + t.burstTargetOffsetY * eased;
+          t.burstTicksRemaining--;
+        } else {
+          final base = t.isPower ? speed * 0.85 : speed;
+          final effective =
+              t.y > midpoint ? base * bottomHalfBoost : base * topHalfSlow;
+          t.y -= effective;
+        }
       }
 
       for (var p in particles) {
@@ -195,24 +283,34 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       }
       particles.removeWhere((p) => p.life <= 0);
 
+      int missedCount = 0;
+      bool motherMissedThisTick = false;
       tiles.removeWhere((t) {
         if (t.isPopping) return false;
         if (t.y < 55) {
-          lives--;
+          missedCount++;
+          if (widget.usesLives) lives--;
+          HapticFeedback.heavyImpact();
           _spawnParticles(t.x + 45, 60, t.balloonColor, isSpike: true);
 
-          // session words এ missed হিসেবে যোগ করো
-          final wordData = _wordPool.firstWhere((w) => w['word'] == t.word,
+          final missedTrackWord = t.originalWord ?? t.word;
+          final wordData = _wordPool.firstWhere(
+              (w) => w['word'] == missedTrackWord,
               orElse: () => {});
           _trackSessionWord(
-            word: t.word,
+            word: missedTrackWord,
             meaning: wordData['meaning'] as String?,
             pronunciation: wordData['pronunciation'] as String?,
+            exampleSentence: wordData['example_sentence'] as String?,
             topicId: wordData['topic_id'] as int?,
             status: 'missed',
           );
 
-          if (lives <= 0) _endGame();
+          // Mother miss = normal miss (life lost, fresh mother right away,
+          // no burst). Synonym miss just counts toward its group.
+          if (_synonymsActive && t.isMother) motherMissedThisTick = true;
+
+          if (widget.usesLives && lives <= 0) _endGame();
           return true;
         }
         return false;
@@ -223,51 +321,226 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         t.isActive = typed.isNotEmpty && t.word.startsWith(typed);
       }
 
-      if (_tickCount % _spawnInterval == 0) {
-        _spawnWord();
-      }
-      if (_tickCount % 500 == 0 && level < 15) {
-        level++;
-        _spawnInterval = max(70, 160 - level * 8);
+      if (_synonymsActive) {
+        if (motherMissedThisTick) _spawnMother();
+        _checkGroupSpawns();
+      } else {
+        for (int i = 0; i < missedCount; i++) {
+          _doSpawnWord();
+        }
       }
     });
+  }
+
+  static const int _wordsPerLevel = 8;
+
+  void _maybeLevelUp() {
+    final newLevel = 1 + (_correctWords ~/ _wordsPerLevel);
+    if (newLevel > level && newLevel <= 15) {
+      level = newLevel;
+      _spawnInterval = max(70, 160 - level * 8);
+      if (level > _lastCelebLevel) {
+        _lastCelebLevel = level;
+        _triggerGoldenRain();
+      }
+    }
+  }
+
+  void _triggerGoldenRain() {
+    final w = _screenWidth;
+    _rainBalloons = List.generate(12, (i) {
+      final sectionWidth = w / 12;
+      return _RainBalloon(
+        x: sectionWidth * i + _random.nextDouble() * sectionWidth * 0.8,
+        size: 52 + _random.nextDouble() * 36,
+        delay: i * 0.028 + _random.nextDouble() * 0.06,
+        wobble: 18 + _random.nextDouble() * 28,
+        wobblePhase: _random.nextDouble() * 2 * pi,
+      );
+    });
+    setState(() => _rainActive = true);
+    HapticFeedback.mediumImpact();
+    _rainController.forward(from: 0);
+    _levelTextController.forward(from: 0);
+  }
+
+  /// Overlap-safe spawn: guarantees a minimum horizontal distance from
+  /// existing active tiles. Skips the spawn if it still fails after 5 tries.
+  /// (easy/normal difficulty — multi-balloon system, unchanged.)
+  void _doSpawnWord() {
+    if (!gameActive) return;
+    final activeCount = tiles.where((t) => !t.isPopping).length;
+    if (activeCount >= 3) return;
+    if (_wordPool.isEmpty) return;
+
+    // Pick a word (with duplicate check)
+    final available = _wordPool
+        .where((w) => !tiles.any((t) => t.word == w['word'] && !t.isPopping))
+        .toList();
+    if (available.isEmpty) return;
+
+    final wordData = available[_random.nextInt(available.length)];
+    final word = wordData['word'] as String;
+    final topic = _topicForWord(wordData);
+
+    final bestX = _overlapSafeX();
+    if (bestX == null) return; // screen too crowded right now — try next tick
+
+    tiles.add(WordTile(
+      word: word,
+      x: bestX,
+      y: _screenHeight - 150,
+      balloonColor: topic.themeColor,
+      isPower: false,
+    ));
+  }
+
+  /// Shared overlap-safe x-position picker. Tries 20 random candidates
+  /// and keeps the one farthest from all active tiles. If even the best
+  /// candidate is still too close (screen genuinely too crowded), returns
+  /// null instead of forcing an overlapping placement — the caller should
+  /// just skip spawning this cycle and try again shortly.
+  double? _overlapSafeX() {
+    const balloonWidth = 110.0; // approximate balloon width
+    const minGap = 26.0; // minimum gap between two balloons
+    const minDist = balloonWidth + minGap;
+
+    final activeTiles = tiles.where((t) => !t.isPopping).toList();
+    if (activeTiles.isEmpty) {
+      return 20 + _random.nextDouble() * (_screenWidth - balloonWidth - 20);
+    }
+
+    double bestX =
+        20 + _random.nextDouble() * (_screenWidth - balloonWidth - 20);
+    double bestScore = -1;
+
+    for (int attempt = 0; attempt < 20; attempt++) {
+      final candidateX =
+          20 + _random.nextDouble() * (_screenWidth - balloonWidth - 20);
+      double minDist2 = double.infinity;
+      for (final t in activeTiles) {
+        final d = (candidateX - t.x).abs();
+        if (d < minDist2) minDist2 = d;
+      }
+      if (minDist2 > bestScore) {
+        bestScore = minDist2;
+        bestX = candidateX;
+      }
+      if (minDist2 >= minDist) break;
+    }
+
+    // Hard floor — never place a tile so close it visually overlaps,
+    // even if we couldn't find the "ideal" gap in 20 tries.
+    if (bestScore < balloonWidth * 0.9) return null;
+    return bestX;
   }
 
   void _spawnWord() {
-    if (!gameActive) return;
-    if (tiles.length >= 4) return;
-    if (_wordPool.isEmpty) return;
-
-    final wordData = _wordPool[_random.nextInt(_wordPool.length)];
-    final word = wordData['word'] as String;
-
-    // একই word দুইবার না আসে
-    if (tiles.any((t) => t.word == word)) return;
-
-    final x = 20 + _random.nextDouble() * (_screenWidth - 140);
-    final topic = _topicForWord(wordData);
-
-    setState(() => tiles.add(WordTile(
-          word: word,
-          x: x,
-          y: _screenHeight - 150,
-          balloonColor: topic.themeColor,
-          isPower: false,
-        )));
+    setState(_doSpawnWord);
   }
 
-  void _spawnSynonymBalloon(String synonym) {
-    if (!mounted) return;
-    final x = 20 + _random.nextDouble() * (_screenWidth - 140);
-    setState(() {
+  // ─── Synonym Pop (mother/burst) mode ─────────────────────────────────
+
+  bool get _hasMotherOnScreen => tiles.any((t) => t.isMother && !t.isPopping);
+
+  /// Spawns a single mother balloon. Returns false (no-op) if one is
+  /// already on screen, the game isn't active, or no word is available.
+  bool _spawnMother() {
+    if (!gameActive || _hasMotherOnScreen) return false;
+    if (_wordPool.isEmpty) return false;
+
+    final available = _wordPool
+        .where((w) => !tiles.any((t) => t.word == w['word'] && !t.isPopping))
+        .toList();
+    if (available.isEmpty) return false;
+
+    final wordData = available[_random.nextInt(available.length)];
+    final word = wordData['word'] as String;
+    final topic = _topicForWord(wordData);
+    final bestX = _overlapSafeX();
+    if (bestX == null) return false; // screen too crowded — try next tick
+
+    _groupIdCounter++;
+    final groupId =
+        'g$_groupIdCounter-${DateTime.now().microsecondsSinceEpoch}';
+
+    tiles.add(WordTile(
+      word: word,
+      x: bestX,
+      y: _screenHeight - 150,
+      balloonColor: topic.themeColor,
+      isPower: false,
+      isMother: true,
+      synonymGroupId: groupId,
+    ));
+    return true;
+  }
+
+  /// Called when a mother tile is popped. Bursts up to 3 synonym
+  /// balloons outward (roughly -30°/0°/+30°) from the mother's position,
+  /// coloured like the mother. If the word has no synonyms in the data,
+  /// the group is already "resolved" — spawn the next mother immediately.
+  void _burstSynonyms(WordTile mother) {
+    final wordData =
+        _wordPool.firstWhere((w) => w['word'] == mother.word, orElse: () => {});
+    final synonyms = wordData.isNotEmpty
+        ? List<String>.from(wordData['synonyms'] ?? [])
+        : <String>[];
+    synonyms.shuffle(_random);
+    final count = min(3, synonyms.length);
+    final groupId = mother.synonymGroupId!;
+
+    if (count == 0) {
+      if (_spawnMother()) _motherSpawnedForGroup.add(groupId);
+      return;
+    }
+
+    final startX = mother.x.clamp(10.0, _screenWidth - 120.0).toDouble();
+    final offsets = burstOffsets(
+      count: count,
+      screenWidth: _screenWidth,
+      motherX: startX,
+    );
+
+    for (int i = 0; i < count; i++) {
       tiles.add(WordTile(
-        word: synonym,
-        x: x,
-        y: _screenHeight - 150,
-        balloonColor: Colors.amber,
-        isPower: true,
+        word: synonyms[i],
+        x: startX,
+        y: mother.y,
+        balloonColor: mother.balloonColor,
+        isPower: true, // golden glow, same as before
+        isMother: false,
+        synonymGroupId: groupId,
+        originalWord: mother.word,
+        burstStartX: startX,
+        burstStartY: mother.y,
+        burstTargetOffsetX: offsets[i].dx,
+        burstTargetOffsetY: offsets[i].dy,
+        burstTicksRemaining: _burstTotalTicks,
       ));
-    });
+    }
+  }
+
+  /// Once a group's active (non-popping) synonym count drops to ≤1,
+  /// spawns the next mother — as long as no mother is currently active.
+  void _checkGroupSpawns() {
+    if (_hasMotherOnScreen || !gameActive) return;
+
+    final groupIds = tiles
+        .where((t) => t.synonymGroupId != null && !t.isMother)
+        .map((t) => t.synonymGroupId!)
+        .toSet();
+
+    for (final gid in groupIds) {
+      if (_motherSpawnedForGroup.contains(gid)) continue;
+      final activeInGroup = tiles
+          .where((t) => t.synonymGroupId == gid && !t.isMother && !t.isPopping)
+          .length;
+      if (activeInGroup <= 1) {
+        if (_spawnMother()) _motherSpawnedForGroup.add(gid);
+        return;
+      }
+    }
   }
 
   void _checkWord() {
@@ -279,15 +552,20 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     if (match.isNotEmpty) {
       final tile = match.first;
       _spawnParticles(tile.x + 45, tile.y + 50, tile.balloonColor);
+      HapticFeedback.mediumImpact();
+      SystemSound.play(SystemSoundType.click);
 
-      // session words এ track করো (pool এ থাকুক বা না থাকুক — synonym balloon
-      // এর word pool এ নাও থাকতে পারে, সেক্ষেত্রে meaning/pronunciation ফাঁকা যাবে)
+      // Synonym tiles carry the synonym text in `word` (needed for typing
+      // match), but the notebook should show the real dictionary word —
+      // so look up / save using originalWord when this is a synonym.
+      final trackWord = tile.originalWord ?? tile.word;
       final wordData =
-          _wordPool.firstWhere((w) => w['word'] == tile.word, orElse: () => {});
+          _wordPool.firstWhere((w) => w['word'] == trackWord, orElse: () => {});
       _trackSessionWord(
-        word: tile.word,
+        word: trackWord,
         meaning: wordData['meaning'] as String?,
         pronunciation: wordData['pronunciation'] as String?,
+        exampleSentence: wordData['example_sentence'] as String?,
         topicId: wordData['topic_id'] as int?,
         status: tile.isPower ? 'synonym' : 'popped',
       );
@@ -296,24 +574,18 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         tile.isPopping = true;
         score += tile.isPower ? typed.length * level * 3 : typed.length * level;
         _correctWords++;
+        _maybeLevelUp();
         _controller.clear();
-      });
 
-      // Synonym balloon spawns once unlocked (advanced mode, or any mode
-      // after leveling up)
-      if (_synonymsActive && !tile.isPower) {
-        final original = _wordPool.firstWhere((w) => w['word'] == tile.word,
-            orElse: () => {});
-        if (original.isNotEmpty) {
-          final synonyms = List<String>.from(original['synonyms'] ?? []);
-          if (synonyms.isNotEmpty) {
-            final synonym = synonyms[_random.nextInt(synonyms.length)];
-            Future.delayed(const Duration(milliseconds: 500), () {
-              _spawnSynonymBalloon(synonym);
-            });
+        if (_synonymsActive) {
+          if (tile.isMother) {
+            _burstSynonyms(tile);
           }
+          // synonym popped → group resolution checked every tick
+        } else {
+          _doSpawnWord();
         }
-      }
+      });
 
       Future.delayed(const Duration(milliseconds: 400),
           () => setState(() => tiles.remove(tile)));
@@ -322,19 +594,27 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   void _onSubmitted(String value) {
     final typed = value.toLowerCase().trim();
+
+    // Always keep focus — the keyboard never closes
+    _inputFocus.requestFocus();
+
     if (typed.isEmpty) return;
 
     final match = tiles.where((t) => t.word == typed && !t.isPopping).toList();
 
     if (match.isEmpty) {
-      // ভুল word — red flash + clear
+      // Wrong word — red flash + clear, keyboard stays open
       _totalAttempts++;
-      setState(() => _flashRed = true);
+      HapticFeedback.lightImpact();
+      setState(() {
+        _flashRed = true;
+        _controller.clear();
+      });
       Future.delayed(const Duration(milliseconds: 400), () {
         if (mounted) setState(() => _flashRed = false);
       });
-      _controller.clear();
     }
+    // If correct, _checkWord() has already handled it in onChanged
   }
 
   void _calculateStats() {
@@ -353,20 +633,16 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     });
     _gameLoop.stop();
     _sessionStopwatch.stop();
+    _countdownTimer?.cancel();
 
     await SupabaseService.saveScore(
         score: score, accuracy: _accuracy, wpm: _wpm);
 
-    // Part 8: save the session's words to Supabase before navigating.
-    // Non-fatal if this fails — don't block the player from seeing
-    // their results just because the notebook sync failed.
     try {
       if (_sessionWords.isNotEmpty) {
         await SupabaseService.saveSessionWords(_sessionWords);
       }
-    } catch (_) {
-      // TODO: hook into your existing ErrorHelper if you want visibility.
-    }
+    } catch (_) {}
 
     if (!mounted) return;
 
@@ -396,41 +672,46 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   @override
   void dispose() {
     _gameLoop.dispose();
+    _rainController.dispose();
+    _levelTextController.dispose();
     _controller.dispose();
+    _inputFocus.dispose();
+    _countdownTimer?.cancel();
     super.dispose();
   }
 
+  // Quitting in Free Play saves stats and goes to the result screen
   Future<bool> _onWillPop() async {
     if (gameActive) {
       _calculateStats();
       final quit = await showDialog<bool>(
         context: context,
         builder: (_) => AlertDialog(
-          backgroundColor: const Color(0xFF1A1A2E),
+          backgroundColor: AppColors.card,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text('Quit Game?',
-              style:
-                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              style: TextStyle(
+                  color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('Are you sure you want to quit?',
-                  style: TextStyle(color: Color(0xFF8B8BAD))),
+                  style: TextStyle(color: AppColors.textSecondary)),
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0A0A14),
+                  color: AppColors.bg,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Column(children: [
-                  _dialogStatRow('🏆 Score', '$score', Colors.amber),
+                  _dialogStatRow('🏆 Score', '$score', AppColors.gold),
                   _dialogStatRow('🎯 Accuracy',
-                      '${_accuracy.toStringAsFixed(1)}%', Colors.greenAccent),
+                      '${_accuracy.toStringAsFixed(1)}%', AppColors.success),
                   _dialogStatRow(
-                      '⚡ WPM', _wpm.toStringAsFixed(1), Colors.cyanAccent),
+                      '⚡ WPM', _wpm.toStringAsFixed(1), AppColors.primary),
                 ]),
               ),
             ],
@@ -440,20 +721,37 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
               onPressed: () => Navigator.pop(context, false),
               child: const Text('Keep Playing',
                   style: TextStyle(
-                      color: Color(0xFFC084FC), fontWeight: FontWeight.bold)),
+                      color: AppColors.accent, fontWeight: FontWeight.bold)),
             ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Quit',
-                  style: TextStyle(
-                      color: Colors.redAccent, fontWeight: FontWeight.bold)),
-            ),
+            // Free Play: "Finish" → result screen; others: "Quit" → home
+            if (widget.isFreePlay)
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Finish & See Results',
+                    style: TextStyle(
+                        color: AppColors.success, fontWeight: FontWeight.bold)),
+              )
+            else
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Quit',
+                    style: TextStyle(
+                        color: AppColors.danger, fontWeight: FontWeight.bold)),
+              ),
           ],
         ),
       );
+
       if (quit == true) {
         _gameLoop.stop();
-        if (mounted) {
+        _countdownTimer?.cancel();
+        if (!mounted) return false;
+
+        if (widget.isFreePlay) {
+          // Free Play: go to the result screen
+          await _endGame();
+        } else {
+          // Survival / Time Attack: go to home
           Navigator.pushReplacement(
               context, MaterialPageRoute(builder: (_) => const HomeScreen()));
         }
@@ -467,9 +765,15 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    // keyboard height: viewInsets.bottom > 0 when the keyboard is open
+    final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
+    final isKeyboardOpen = keyboardHeight > 0;
+
     return WillPopScope(
       onWillPop: _onWillPop,
       child: Scaffold(
+        // Must stay false so the Stack layout is not resized,
+        // but the input field is made keyboard-aware manually
         resizeToAvoidBottomInset: false,
         body: Stack(
           children: [
@@ -485,9 +789,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Score: $score',
+                        Text('Score: $score   •   Lv $level',
                             style: const TextStyle(
-                                fontSize: 16, color: Colors.white)),
+                                fontSize: 16,
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w600)),
                         Flexible(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -501,17 +807,47 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                           ),
                         ),
                         Row(children: [
-                          Text('❤️' * lives + '🖤' * (3 - lives),
-                              style: const TextStyle(fontSize: 16)),
+                          if (widget.usesLives)
+                            Text('❤️' * lives + '🖤' * (3 - lives),
+                                style: const TextStyle(fontSize: 16))
+                          else if (widget.isTimeAttack)
+                            Text('⏱️ ${_secondsLeft}s',
+                                style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: _secondsLeft <= 10
+                                        ? AppColors.danger
+                                        : AppColors.textPrimary))
+                          else
+                            // Free Play badge
+                            const Text('🎮 Free Play',
+                                style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.textSecondary)),
                           const SizedBox(width: 4),
-                          IconButton(
-                            icon: const Icon(Icons.home_rounded,
-                                color: Colors.white38, size: 20),
-                            onPressed: () async => await _onWillPop(),
-                          ),
+                          // Free Play: show a clear quit button
+                          if (widget.isFreePlay)
+                            TextButton.icon(
+                              onPressed: () async => await _onWillPop(),
+                              icon: const Icon(Icons.stop_circle_outlined,
+                                  color: AppColors.success, size: 18),
+                              label: const Text('Finish',
+                                  style: TextStyle(
+                                      color: AppColors.success, fontSize: 13)),
+                              style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 0)),
+                            )
+                          else
+                            IconButton(
+                              icon: const Icon(Icons.home_rounded,
+                                  color: AppColors.textHint, size: 20),
+                              onPressed: () async => await _onWillPop(),
+                            ),
                           IconButton(
                             icon: const Icon(Icons.logout,
-                                color: Colors.white38, size: 20),
+                                color: AppColors.textHint, size: 20),
                             onPressed: () async {
                               await SupabaseService.signOut();
                               if (mounted) {
@@ -527,11 +863,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                     ),
                   ),
 
-                  // Game area
+                  // Game area — takes the remaining space after the keyboard height
                   Expanded(
                     child: Stack(
                       children: [
-                        // Spikes
                         Positioned(
                           top: 0,
                           left: 0,
@@ -541,8 +876,6 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                             painter: SpikesPainter(),
                           ),
                         ),
-
-                        // Particles
                         ...particles.map((p) => Positioned(
                               left: p.x,
                               top: p.y,
@@ -571,14 +904,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                             ])),
                               ),
                             )),
-
-                        // Balloons
                         ...tiles.map((tile) => Positioned(
                             left: tile.x,
                             top: tile.y,
                             child: _buildBalloon(tile))),
-
-                        // Start / Game Over overlay
                         if (!gameActive)
                           Container(
                             color: Colors.black54,
@@ -588,9 +917,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                 margin:
                                     const EdgeInsets.symmetric(horizontal: 32),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF1A1A2E),
+                                  color: AppColors.card,
                                   borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: Colors.white24),
+                                  border: Border.all(color: AppColors.border),
                                 ),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
@@ -601,27 +930,27 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                             : '${widget.topicEmoji} ${widget.topicName}',
                                         style: const TextStyle(
                                             fontSize: 26,
-                                            color: Colors.white,
+                                            color: AppColors.textPrimary,
                                             fontWeight: FontWeight.bold)),
                                     const SizedBox(height: 6),
                                     Text(
                                         widget.mode == 'easy'
-                                            ? '🟢 Easy Mode'
-                                            : '🔴 Advanced Mode',
+                                            ? '🟢 Word Pop'
+                                            : '🔴 Synonym Pop',
                                         style: TextStyle(
                                             fontSize: 14,
                                             color: widget.themeColor)),
                                     if (gameOver) ...[
                                       const SizedBox(height: 12),
-                                      const Divider(color: Colors.white24),
+                                      const Divider(color: AppColors.border),
                                       _statRow(
-                                          '🏆 Score', '$score', Colors.amber),
+                                          '🏆 Score', '$score', AppColors.gold),
                                       _statRow(
                                           '🎯 Accuracy',
                                           '${_accuracy.toStringAsFixed(1)}%',
-                                          Colors.greenAccent),
+                                          AppColors.success),
                                       _statRow('⚡ WPM', _wpm.toStringAsFixed(1),
-                                          Colors.cyanAccent),
+                                          AppColors.primary),
                                       const SizedBox(height: 8),
                                     ],
                                     const SizedBox(height: 16),
@@ -652,7 +981,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                                       const HomeScreen())),
                                       child: const Text('🏠 Home',
                                           style: TextStyle(
-                                              color: Colors.white54,
+                                              color: AppColors.textSecondary,
                                               fontSize: 14)),
                                     ),
                                   ],
@@ -664,27 +993,46 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                     ),
                   ),
 
-                  // Input field
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  // Input field — sits above the keyboard when it is open,
+                  // otherwise at the very bottom of the screen.
+                  // Uses animated padding for a smooth transition.
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOut,
+                    padding: EdgeInsets.fromLTRB(
+                      12,
+                      0,
+                      12,
+                      isKeyboardOpen
+                          ? keyboardHeight + 8 // right above the keyboard
+                          : 12, // bottom of the screen
+                    ),
                     child: TextField(
                       controller: _controller,
+                      focusNode: _inputFocus,
                       enabled: gameActive,
                       autofocus: true,
-                      style: const TextStyle(color: Colors.white, fontSize: 18),
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textCapitalization: TextCapitalization.none,
+                      style: const TextStyle(
+                          color: AppColors.textPrimary, fontSize: 18),
                       decoration: InputDecoration(
                         hintText: 'Type here...',
-                        hintStyle: const TextStyle(color: Colors.white38),
+                        hintStyle: const TextStyle(color: AppColors.textHint),
                         filled: true,
-                        fillColor: const Color(0xFF1A1A2E),
+                        fillColor: AppColors.card,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                             borderSide:
-                                const BorderSide(color: Colors.white24)),
+                                const BorderSide(color: AppColors.border)),
                         enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                             borderSide:
-                                const BorderSide(color: Colors.white24)),
+                                const BorderSide(color: AppColors.border)),
                         focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                             borderSide: BorderSide(color: widget.themeColor)),
@@ -696,6 +1044,138 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                 ],
               ),
             ),
+
+            // ─── Golden Balloon Rain overlay ───────────────────────────────
+            if (_rainActive)
+              IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _rainController,
+                  builder: (context, _) {
+                    final t = _rainController.value;
+                    final globalOpacity = t < 0.12
+                        ? (t / 0.12).clamp(0.0, 1.0)
+                        : t > 0.85
+                            ? ((1.0 - t) / 0.15).clamp(0.0, 1.0)
+                            : 1.0;
+
+                    return Stack(
+                      children: [
+                        Container(
+                          color:
+                              AppColors.gold.withOpacity(0.07 * globalOpacity),
+                        ),
+                        ..._rainBalloons.map((b) {
+                          final span = (1.0 - b.delay).clamp(0.0001, 1.0);
+                          final localT = ((t - b.delay) / span).clamp(0.0, 1.0);
+                          final y = -b.size * 1.4 +
+                              localT * (_screenHeight + b.size * 2);
+                          final wobbleX =
+                              b.x + sin(t * 5.5 + b.wobblePhase) * b.wobble;
+                          final balloonOpacity =
+                              (globalOpacity * (0.75 + 0.25 * localT))
+                                  .clamp(0.0, 1.0);
+
+                          return Positioned(
+                            left: wobbleX,
+                            top: y,
+                            child: Opacity(
+                              opacity: balloonOpacity,
+                              child: CustomPaint(
+                                size: Size(b.size, b.size * 1.35),
+                                painter: BalloonPainter(
+                                  color: AppColors.gold,
+                                  isActive: false,
+                                  isPower: true,
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
+                    );
+                  },
+                ),
+              ),
+
+            // ─── "LEVEL UP" bounce banner ──────────────────────────────────
+            if (_rainActive)
+              IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _rainController,
+                  builder: (context, _) {
+                    final t = _rainController.value;
+                    final textOpacity = t < 0.08
+                        ? (t / 0.08).clamp(0.0, 1.0)
+                        : t > 0.45
+                            ? ((0.6 - t) / 0.15).clamp(0.0, 1.0)
+                            : 1.0;
+                    final rawScale = t < 0.08
+                        ? (t / 0.08)
+                        : t < 0.18
+                            ? 1.0 + 0.15 * sin((t - 0.08) / 0.1 * pi)
+                            : 1.0;
+                    final scale = rawScale.clamp(0.0, 1.3);
+
+                    return Center(
+                      child: Opacity(
+                        opacity: textOpacity.clamp(0.0, 1.0),
+                        child: Transform.scale(
+                          scale: scale,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 28, vertical: 14),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [AppColors.gold, AppColors.goldDark],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(20),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.gold.withOpacity(0.7),
+                                  blurRadius: 24,
+                                  spreadRadius: 4,
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  '🎉 LEVEL UP!',
+                                  style: TextStyle(
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.textPrimary,
+                                    letterSpacing: 2,
+                                    shadows: [
+                                      Shadow(
+                                          blurRadius: 8,
+                                          color: Colors.black45,
+                                          offset: Offset(1, 2))
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Level $level',
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.textSecondary,
+                                    letterSpacing: 1,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
           ],
         ),
       ),
@@ -709,7 +1189,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label,
-              style: const TextStyle(color: Colors.white70, fontSize: 15)),
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 15)),
           Text(value,
               style: TextStyle(
                   color: color, fontSize: 16, fontWeight: FontWeight.bold)),
@@ -725,7 +1206,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label,
-              style: const TextStyle(color: Colors.white70, fontSize: 13)),
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 13)),
           Text(value,
               style: TextStyle(
                   color: color, fontSize: 14, fontWeight: FontWeight.bold)),
@@ -787,16 +1269,16 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                           text: tile.word.substring(0, typed.length),
                           style: TextStyle(
                             color: tile.isPower
-                                ? Colors.amber
-                                : Colors.greenAccent,
+                                ? AppColors.gold
+                                : AppColors.success,
                             fontSize: tile.isPower ? 17 : 15,
                             fontWeight: FontWeight.bold,
                             shadows: [
                               Shadow(
                                   blurRadius: 8,
                                   color: tile.isPower
-                                      ? Colors.amber
-                                      : Colors.greenAccent),
+                                      ? AppColors.gold
+                                      : AppColors.success),
                               const Shadow(
                                   blurRadius: 4, color: Colors.black87),
                             ],
@@ -817,7 +1299,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                   : Text(tile.word,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: tile.isPower ? Colors.amber : Colors.white,
+                        color: tile.isPower ? AppColors.gold : Colors.white,
                         fontSize: tile.isPower ? 17 : 15,
                         fontWeight:
                             tile.isPower ? FontWeight.bold : FontWeight.normal,
@@ -846,5 +1328,16 @@ class _Particle {
     required this.color,
     required this.life,
     this.isSpike = false,
+  });
+}
+
+class _RainBalloon {
+  final double x, size, delay, wobble, wobblePhase;
+  _RainBalloon({
+    required this.x,
+    required this.size,
+    required this.delay,
+    required this.wobble,
+    required this.wobblePhase,
   });
 }
