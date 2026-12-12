@@ -1,14 +1,27 @@
 workflows:
-  android-workflow:
-    name: Android Build
-    max_build_duration: 30
+  android-apk:
+    name: Word Ninja Android APK
+    # mac_mini_m2 is Codemagic's default machine. Android builds also run
+    # fine on it, and it does not need billing to be enabled.
     instance_type: mac_mini_m2
+    max_build_duration: 60
     environment:
-      flutter: stable
+      # Same Flutter version that FlutLab uses for this project (3.41).
+      # "stable" is now Flutter 3.50, which needs Gradle 9.3.1 or newer.
+      flutter: 3.41.0
+      # Gradle 8.14 does not work with the default Java 25.
+      java: 17
     scripts:
-      - name: Get dependencies
+      - name: Get packages
         script: flutter pub get
-      - name: Build APK
+
+      - name: Run unit tests
+        script: flutter test
+        # Do not stop the build if a test fails; the APK is still built.
+        # Remove this line later if you want failing tests to stop the build.
+        ignore_failure: true
+
+      - name: Build release APK
         script: flutter build apk --release
     artifacts:
       - build/**/outputs/**/*.apk
